@@ -1,0 +1,232 @@
+Build a full-stack bookkeeping web app for a dairy & sweet business with multiple shops.
+
+Tech Stack
+
+Next.js (latest, App Router)
+
+TypeScript
+
+Tailwind CSS
+
+Prisma ORM
+
+PostgreSQL (assume free hosted DB like Neon using DATABASE_URL)
+
+Basic email + password authentication (single owner; no signup page required, seed one user)
+
+After login, the owner can create multiple shops (e.g., Shop 1, Shop 2) and then enter and track all data separately for each shop. Data must NEVER mix across shops.
+
+🧱 Data Model Requirement
+
+Create a Prisma schema to support the following:
+
+User
+
+id, email, passwordHash, timestamps
+
+One user owns many shops
+
+Shop
+
+id, name, address, notes, timestamps
+
+ownerId → User
+
+Every entity below must be linked to a shop (either directly by shopId or indirectly via relational parent):
+
+Customers & Milk Cards
+
+Customer
+
+id, shopId, name, phone, address, notes
+
+MonthlyMilkCard
+
+id, customerId, month, label, openingBalance, closingBalance
+
+DailyMilkEntry
+
+id, milkCardId, date, litres, ratePerLitre, amount
+
+CustomerExtraItemEntry
+
+id, customerId, date, itemName, quantity, pricePerUnit, amount
+
+CustomerPayment
+
+id, customerId, date, amount, mode (CASH/UPI/OTHER), notes
+
+Daily Cash Book (Own Use)
+
+Formula = sale = outcome − income
+
+CashBookDay
+
+id, shopId, date (unique per shop)
+
+CashBookIncomeEntry
+
+id, cashBookDayId, label, category (FROM_HOME / CUSTOMER_PAYMENT / OTHER), amount, notes
+
+CashBookOutcomeEntry
+
+id, cashBookDayId, label, category (VENDOR_PAYMENT / BALANCE_NEXT_DAY / CASH_TO_HOME / UPI_COLLECTION / OTHER), amount, notes, vendorId (optional)
+
+Vendor
+
+id, shopId, name, phone, notes
+
+Milk Providers Register
+
+MilkProvider
+
+id, shopId, name, phone (optional), notes
+
+MilkProviderEntry
+
+id, providerId, date, quantityLitres, fatPercentage, ratePerLitre (optional), amount (optional)
+
+Staff & Attendance
+
+Employee
+
+id, shopId, name, dailyRate, notes
+
+EmployeeAttendance
+
+id, employeeId, date, status (PRESENT / ABSENT / ON_LEAVE / OTHER), notes
+
+Monthly salary = daysPresent × dailyRate
+
+Daily Orders
+
+Order
+
+id, shopId, date, customerName, phone, deliveryTime, itemsDescription, totalAmount (optional), status (PENDING / COMPLETED / CANCELLED)
+
+🖥️ Required Pages & UX
+Login Page
+
+Email + password, validates against User table
+
+After Login — Shop Selection Page
+
+Show shops for logged-in user (name + address + created date)
+
+Buttons: Create new shop, Open
+
+When opening shop → redirect to Shop Dashboard
+
+Inside a Shop — Nav Sidebar
+
+Dashboard
+
+Customers & Milk Cards
+
+Daily Cash Book
+
+Milk Providers
+
+Staff / Employees
+
+Orders
+
+Reports
+
+Switch Shop
+
+🔑 Key Screens
+1. Daily Entry Page (core)
+
+For selected date (default today) show:
+
+Income section (table + Add button)
+
+Outcome section (table + Add button + vendor selector)
+
+Auto compute: Total Income, Total Outcome, Sale
+
+Milk provider entries table for that day (add multiple providers)
+
+Daily orders table
+
+Staff attendance quick mark for that date
+
+2. Customers & Milk Cards
+
+Searchable customer list with pending balance
+
+Customer detail page → list of monthly milk cards
+
+Monthly milk card page → entries for:
+
+Daily milk
+
+Extra items
+
+Payments
+
+Month summary (opening, milk total, extra items total, paid, closing)
+
+3. Staff
+
+Employees list: name, daily rate, last month salary summary
+
+Employee detail: attendance history + monthly salary
+
+Attendance mark view by date
+
+4. Milk Providers
+
+Providers list
+
+Provider detail: entries list + monthly summary (litres, fat avg, optional total amount)
+
+5. Orders
+
+Orders list by date
+
+Order form + status updates
+
+6. Reports (per shop)
+
+Monthly Summary Report (Sale per day + total)
+
+From Home Money Report (sum by category = FROM_HOME)
+
+Vendor Payments Report (select vendor + month)
+
+Employee Work & Payment Report (days present × daily rate)
+
+Milk Provider Monthly Report (litres & fat avg)
+
+Customer Outstanding Report (pending balances)
+
+Export CSV or JSON if possible.
+
+🔧 Technical Notes
+
+All CRUD must validate shopId ownership for security
+
+Use Server Actions or API routes securely
+
+Forms should be fast for daily entry (keyboard friendly)
+
+Include seed script: 1 default user + example shops + sample entities
+
+README must explain setup:
+
+env vars
+
+DB migration
+
+seeding
+
+local dev start instructions
+
+🎯 Focus
+
+Correct relational modeling
+Clean, simple UI
+Fast daily data entry
+Reports that help business decision-making
