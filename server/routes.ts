@@ -116,6 +116,24 @@ export async function registerRoutes(
     }
   });
 
+  app.patch("/api/customers/:id", async (req, res, next) => {
+    try {
+      const customer = await storage.updateCustomer(req.params.id, req.body);
+      res.json({ customer });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete("/api/customers/:id", async (req, res, next) => {
+    try {
+      await storage.deleteCustomer(req.params.id);
+      res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/transactions", async (req, res, next) => {
     try {
       const shopId = req.query.shopId as string;
@@ -223,8 +241,9 @@ export async function registerRoutes(
     try {
       const shopId = req.query.shopId as string;
       const date = req.query.date as string | undefined;
+      const startDate = req.query.startDate as string | undefined;
       if (!shopId) return res.status(400).json({ message: "shopId is required" });
-      const orders = await storage.listOrders(shopId, date);
+      const orders = await storage.listOrders(shopId, date, startDate);
       res.json({ orders });
     } catch (error) {
       next(error);
@@ -241,6 +260,15 @@ export async function registerRoutes(
       }
       const order = await storage.addOrder(parsed.data as any);
       res.status(201).json({ order });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/orders/:id/delete", async (req, res, next) => {
+    try {
+      await storage.deleteOrderEntry(req.params.id);
+      res.json({ success: true });
     } catch (error) {
       next(error);
     }

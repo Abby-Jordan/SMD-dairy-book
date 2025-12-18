@@ -15,6 +15,7 @@ import {
   createOrder,
   createTransaction,
   deleteMilkEntry,
+  deleteOrder,
   deleteTransaction,
   fetchMilkEntries,
   fetchOrders,
@@ -137,6 +138,18 @@ export default function DailyEntryPage() {
     },
     onError: (err: Error) => toast.error(err.message),
   });
+
+  const deleteOrderMutation = useMutation({
+    mutationFn: (id: string) => deleteOrder(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["orders", currentShopId, date],
+      });
+      toast.success("Order deleted");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+  
 
   const addOrderMutation = useMutation({
     mutationFn: () =>
@@ -476,22 +489,33 @@ export default function DailyEntryPage() {
                   <TableRow>
                     <TableHead>Customer / Name</TableHead>
                     <TableHead>Description</TableHead>
-                    <TableHead className="w-[80px] text-right">Qty</TableHead>
+                    <TableHead className="w-20 text-right">Qty</TableHead>
                     <TableHead className="w-[100px] text-right">Price</TableHead>
                     <TableHead className="w-[110px] text-right">Total</TableHead>
+                    <TableHead className="w-10"></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {(ordersQuery.data?.orders ?? []).map((order) => (
                     <TableRow key={order.id}>
-                      <TableCell className="font-medium">{order.customerName || "-"}</TableCell>
-                      <TableCell className="text-muted-foreground">{order.description || "-"}</TableCell>
-                      <TableCell className="text-right">{order.quantity}</TableCell>
-                      <TableCell className="text-right">₹{order.price.toLocaleString()}</TableCell>
-                      <TableCell className="text-right font-semibold">
-                        ₹{(order.quantity * order.price).toLocaleString()}
-                      </TableCell>
-                    </TableRow>
+                    <TableCell className="font-medium">{order.customerName || "-"}</TableCell>
+                    <TableCell className="text-muted-foreground">{order.description || "-"}</TableCell>
+                    <TableCell className="text-right">{order.quantity}</TableCell>
+                    <TableCell className="text-right">₹{order.price.toLocaleString()}</TableCell>
+                    <TableCell className="text-right font-semibold">
+                      ₹{(order.quantity * order.price).toLocaleString()}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                        onClick={() => deleteOrderMutation.mutate(order.id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>                  
                   ))}
                   {(ordersQuery.data?.orders ?? []).length === 0 && (
                     <TableRow>

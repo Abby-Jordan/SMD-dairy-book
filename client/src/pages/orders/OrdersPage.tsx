@@ -2,17 +2,29 @@ import { useState } from "react";
 import { useStore } from "@/lib/store";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Search, Filter, ShoppingBag } from "lucide-react";
+import { Search, Filter, ShoppingBag, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { createOrder, fetchOrders } from "@/lib/api";
+import { createOrder, fetchOrders, deleteOrder } from "@/lib/api";
 import { format } from "date-fns";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { toast } from "sonner";
 
 export default function OrdersPage() {
   const { currentShopId } = useStore();
   const queryClient = useQueryClient();
-  const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [date, setDate] = useState("");
   const [search, setSearch] = useState("");
   const [form, setForm] = useState({
     customerName: "",
@@ -21,9 +33,15 @@ export default function OrdersPage() {
     price: "",
   });
 
+  const today = format(new Date(), "yyyy-MM-dd");
+
   const ordersQuery = useQuery({
     queryKey: ["orders", currentShopId, date],
-    queryFn: () => fetchOrders(currentShopId!, date),
+    queryFn: () => fetchOrders(
+      currentShopId!,
+      date || undefined,
+      !date ? today : undefined
+    ),
     enabled: Boolean(currentShopId),
   });
 
@@ -31,15 +49,27 @@ export default function OrdersPage() {
     mutationFn: () =>
       createOrder({
         shopId: currentShopId!,
-        date,
+        date: date || today,
         customerName: form.customerName || undefined,
         description: form.description || undefined,
         quantity: Number(form.quantity),
         price: Number(form.price),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["orders", currentShopId, date] });
+      queryClient.invalidateQueries({ queryKey: ["orders", currentShopId] });
       setForm({ customerName: "", description: "", quantity: "", price: "" });
+      toast.success("Order created successfully");
+    },
+  });
+
+  const deleteOrderMutation = useMutation({
+    mutationFn: (id: string) => deleteOrder(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["orders", currentShopId] });
+      toast.success("Order deleted successfully");
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to delete order");
     },
   });
 
@@ -53,8 +83,12 @@ export default function OrdersPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-3xl font-heading font-bold tracking-tight">Orders</h2>
-          <p className="text-muted-foreground">Track and manage customer orders.</p>
+          <h2 className="text-3xl font-heading font-bold tracking-tight">
+            {date ? `Orders for ${date}` : "Upcoming Orders"}
+          </h2>
+          <p className="text-muted-foreground">
+            {date ? `Viewing orders for a specific date.` : "Viewing all future and today's orders."}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <Input
@@ -63,6 +97,11 @@ export default function OrdersPage() {
             onChange={(e) => setDate(e.target.value)}
             className="w-auto"
           />
+          {date && (
+            <Button variant="ghost" onClick={() => setDate("")}>
+              Clear
+            </Button>
+          )}
         </div>
       </div>
 
@@ -78,9 +117,6 @@ export default function OrdersPage() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <Button variant="outline" size="icon">
-              <Filter className="h-4 w-4" />
-            </Button>
           </div>
 
           <div className="border rounded-lg p-3 bg-muted/40 space-y-2">
@@ -127,7 +163,11 @@ export default function OrdersPage() {
                 <ShoppingBag className="h-8 w-8 text-muted-foreground/50" />
               </div>
               <h3 className="text-lg font-medium text-foreground">No orders found</h3>
-              <p>Start by creating a new order for this date.</p>
+              <p>
+                {date
+                  ? `Start by creating a new order for ${date}.`
+                  : "There are no upcoming orders scheduled."}
+              </p>
             </div>
           ) : (
             <Table>
@@ -139,12 +179,13 @@ export default function OrdersPage() {
                   <TableHead className="text-right">Qty</TableHead>
                   <TableHead className="text-right">Price</TableHead>
                   <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="text-right">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredOrders.map((o) => (
                   <TableRow key={o.id}>
-                    <TableCell>{o.date}</TableCell>
+                    <TableCell className="font-medium">{o.date}</TableCell>
                     <TableCell>{o.customerName || "-"}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {o.description || "-"}
@@ -153,8 +194,34 @@ export default function OrdersPage() {
                     <TableCell className="text-right">
                       ₹{o.price.toLocaleString()}
                     </TableCell>
-                    <TableCell className="text-right font-semibold">
+                    <TableCell className="text-right font-bold">
                       ₹{(o.quantity * o.price).toLocaleString()}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive hover:bg-destructive/10">
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Delete Order?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              Are you sure you want to delete this order for {o.customerName || "unnamed customer"} on {o.date}? This cannot be undone.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction
+                              onClick={() => deleteOrderMutation.mutate(o.id)}
+                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            >
+                              {deleteOrderMutation.isPending ? "Deleting..." : "Delete Order"}
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
                     </TableCell>
                   </TableRow>
                 ))}

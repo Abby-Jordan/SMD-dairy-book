@@ -1,24 +1,103 @@
-import { Link, useRoute } from "wouter";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Link, useRoute, useLocation } from "wouter";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ArrowLeft, Phone, MapPin, Printer, Plus } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { useQuery } from "@tanstack/react-query";
-import { fetchCustomer } from "@/lib/api";
+import { ArrowLeft, Phone, MapPin, Printer, Plus, Edit2, Trash2 } from "lucide-react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { fetchCustomer, updateCustomer, deleteCustomer } from "@/lib/api";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { customerSchema } from "@shared/schema";
+import { useState, useEffect } from "react";
+import { toast } from "sonner";
 
 export default function CustomerDetailPage() {
   const [, params] = useRoute("/customers/:id");
+  const [, setLocation] = useLocation();
   const id = params?.id;
+  const queryClient = useQueryClient();
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+
   const customerQuery = useQuery({
     queryKey: ["customer", id],
     queryFn: () => fetchCustomer(id || ""),
     enabled: Boolean(id),
   });
+
   const customer = customerQuery.data?.customer;
 
-  if (customerQuery.isLoading) return <div>Loading customer...</div>;
-  if (!customer) return <div>Customer not found</div>;
+  const updateMutation = useMutation({
+    mutationFn: (data: any) => updateCustomer(id || "", data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["customer", id] });
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
+      toast.success("Customer updated successfully");
+      setIsEditDialogOpen(false);
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to update customer");
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteCustomer(id || ""),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["customers"] });
+      toast.success("Customer deleted successfully");
+      setLocation("/customers");
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to delete customer");
+    },
+  });
+
+  const { register, handleSubmit, reset, formState: { errors } } = useForm({
+    resolver: zodResolver(customerSchema.partial()),
+    defaultValues: {
+      name: "",
+      phone: "",
+      address: "",
+      balance: 0,
+    },
+  });
+
+  useEffect(() => {
+    if (customer) {
+      reset({
+        name: customer.name,
+        phone: customer.phone || "",
+        address: customer.address || "",
+        balance: customer.balance,
+      });
+    }
+  }, [customer, reset]);
+
+  if (customerQuery.isLoading) return <div className="p-8 text-center">Loading customer...</div>;
+  if (!customer) return <div className="p-8 text-center text-destructive">Customer not found</div>;
+
+  const onSubmit = (data: any) => {
+    updateMutation.mutate(data);
+  };
 
   return (
     <div className="space-y-6">
@@ -36,7 +115,75 @@ export default function CustomerDetailPage() {
           </div>
         </div>
         <div className="ml-auto flex gap-2">
-           <Button variant="outline">
+          <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+            <DialogTrigger asChild>
+              <Button variant="outline">
+                <Edit2 className="mr-2 h-4 w-4" /> Edit
+              </Button>
+            </DialogTrigger>
+            <DialogContent onOpenAutoFocus={(e) => e.preventDefault()}>
+              <DialogHeader>
+                <DialogTitle>Edit Customer Details</DialogTitle>
+              </DialogHeader>
+              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 py-4">
+                <div className="space-y-2">
+                  <Label htmlFor="name">Name</Label>
+                  <Input id="name" {...register("name")} />
+                  {errors.name && <p className="text-xs text-destructive">{errors.name.message as string}</p>}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="phone">Phone</Label>
+                  <Input id="phone" {...register("phone")} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="address">Address</Label>
+                  <Input id="address" {...register("address")} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="balance">Remaining Amount</Label>
+                  <Input
+                    id="balance"
+                    type="number"
+                    {...register("balance", { valueAsNumber: true })}
+                  />
+                  <p className="text-xs text-muted-foreground">This will reflect as Pending Amount</p>
+                </div>
+                <DialogFooter className="flex justify-between items-center sm:justify-between">
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button type="button" variant="destructive">
+                        <Trash2 className="mr-2 h-4 w-4" /> Delete
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          This will permanently delete the customer "{customer.name}" and all their payment records. This action cannot be undone.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => deleteMutation.mutate()}
+                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        >
+                          {deleteMutation.isPending ? "Deleting..." : "Delete Customer"}
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                  <div className="flex gap-2">
+                    <Button type="button" variant="outline" onClick={() => setIsEditDialogOpen(false)}>Cancel</Button>
+                    <Button type="submit" disabled={updateMutation.isPending}>
+                      {updateMutation.isPending ? "Saving..." : "Save Changes"}
+                    </Button>
+                  </div>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+          <Button variant="outline">
             <Printer className="mr-2 h-4 w-4" /> Statement
           </Button>
           <Button>
@@ -46,54 +193,18 @@ export default function CustomerDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card className="md:col-span-2">
-          <CardHeader>
-            <CardTitle>Milk Cards History</CardTitle>
-            <CardDescription>Monthly records of milk supply.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Month</TableHead>
-                  <TableHead>Total Litres</TableHead>
-                  <TableHead>Total Amount</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow>
-                  <TableCell className="font-medium">December 2025</TableCell>
-                  <TableCell>45.5 L</TableCell>
-                  <TableCell>₹2,730</TableCell>
-                  <TableCell><Badge variant="outline" className="text-yellow-600 border-yellow-600">Pending</Badge></TableCell>
-                  <TableCell className="text-right"><Button variant="ghost" size="sm">View</Button></TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell className="font-medium">November 2025</TableCell>
-                  <TableCell>60.0 L</TableCell>
-                  <TableCell>₹3,600</TableCell>
-                  <TableCell><Badge variant="outline" className="text-green-600 border-green-600">Paid</Badge></TableCell>
-                  <TableCell className="text-right"><Button variant="ghost" size="sm">View</Button></TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-
         <Card className="bg-primary/5 border-primary/20 h-fit">
           <CardHeader>
-            <CardTitle>Current Balance</CardTitle>
+            <CardTitle>Pending Amount</CardTitle>
           </CardHeader>
           <CardContent>
-             <div className="text-4xl font-bold font-heading text-primary mb-2">
-               ₹{customer.balance.toLocaleString()}
-             </div>
-             <p className="text-sm text-muted-foreground mb-6">
-               Outstanding amount to be collected.
-             </p>
-             <Button className="w-full" size="lg">Record Payment</Button>
+            <div className="text-4xl font-bold font-heading text-primary mb-2">
+              ₹{customer.balance.toLocaleString()}
+            </div>
+            <p className="text-sm text-muted-foreground mb-6">
+              Outstanding amount to be collected.
+            </p>
+            <Button className="w-full" size="lg">Record Payment</Button>
           </CardContent>
         </Card>
       </div>

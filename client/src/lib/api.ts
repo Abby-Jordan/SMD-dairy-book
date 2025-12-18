@@ -81,6 +81,22 @@ export function fetchCustomer(
   return request(`${API_URL}/customers/${id}`);
 }
 
+export function updateCustomer(
+  id: string,
+  data: Partial<Omit<Customer, "id" | "shopId">>,
+): Promise<{ customer: Customer }> {
+  return request(`${API_URL}/customers/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+export function deleteCustomer(id: string): Promise<void> {
+  return request(`${API_URL}/customers/${id}`, {
+    method: "DELETE",
+  });
+}
+
 export function fetchTransactions(
   shopId: string,
   date?: string,
@@ -121,7 +137,11 @@ export function deleteTransaction(id: string): Promise<void> {
   });
 }
 
-
+export function deleteOrder(id: string): Promise<void> {
+  return request(`${API_URL}/orders/${id}/delete`, {
+    method: "POST",
+  });
+}
 
 export function deleteMilkEntry(id: string): Promise<void> {
   return request(`${API_URL}/milk-entries/${id}`, {
@@ -133,8 +153,13 @@ export function deleteMilkEntry(id: string): Promise<void> {
 export function fetchOrders(
   shopId: string,
   date?: string,
+  startDate?: string,
 ): Promise<{ orders: Order[] }> {
-  const query = new URLSearchParams({ shopId, ...(date ? { date } : {}) });
+  const query = new URLSearchParams({
+    shopId,
+    ...(date ? { date } : {}),
+    ...(startDate ? { startDate } : {})
+  });
   return request(`${API_URL}/orders?${query.toString()}`);
 }
 

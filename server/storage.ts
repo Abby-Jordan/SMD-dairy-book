@@ -24,12 +24,15 @@ export interface IStorage {
   getCustomers(shopId: string): Promise<Customer[]>;
   getCustomer(id: string): Promise<Customer | undefined>;
   createCustomer(data: Omit<Customer, "id" | "balance"> & { balance?: number }): Promise<Customer>;
+  updateCustomer(id: string, data: Partial<Omit<Customer, "id" | "shopId">>): Promise<Customer>;
+  deleteCustomer(id: string): Promise<void>;
   listTransactions(shopId: string, date?: string): Promise<Transaction[]>;
   addTransaction(data: Omit<Transaction, "id">): Promise<Transaction>;
   listMilkEntries(shopId: string, date?: string): Promise<MilkEntry[]>;
   addMilkEntry(data: Omit<MilkEntry, "id">): Promise<MilkEntry>;
   deleteTransaction(id: string): Promise<void>;
   deleteMilkEntry(id: string): Promise<void>;
+  deleteOrderEntry(id: string): Promise<void>;
   listOrders(shopId: string, date?: string): Promise<Order[]>;
   addOrder(data: Omit<Order, "id">): Promise<Order>;
   listStaff(shopId: string): Promise<Staff[]>;
@@ -162,6 +165,29 @@ export class SqliteStorage implements IStorage {
     return { ...data, id, balance };
   }
 
+  async updateCustomer(id: string, data: Partial<Omit<Customer, "id" | "shopId">>) {
+    const fields = Object.keys(data);
+    if (fields.length === 0) {
+      const existing = await this.getCustomer(id);
+      if (!existing) throw new Error("Customer not found");
+      return existing;
+    }
+
+    const setClause = fields.map((f) => `${f === "balance" ? "balance" : f.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)} = ?`).join(", ");
+    const values = fields.map((f) => (data as any)[f]);
+
+    db.prepare(`UPDATE customers SET ${setClause} WHERE id = ?`).run(...values, id);
+
+    const updated = await this.getCustomer(id);
+    if (!updated) throw new Error("Customer not found after update");
+    return updated;
+  }
+
+  async deleteCustomer(id: string) {
+    db.prepare("DELETE FROM customer_payments WHERE customer_id = ?").run(id);
+    db.prepare("DELETE FROM customers WHERE id = ?").run(id);
+  }
+
   async listTransactions(shopId: string, date?: string) {
     if (date) {
       return db
@@ -233,7 +259,11 @@ export class SqliteStorage implements IStorage {
     db.prepare("DELETE FROM milk_entries WHERE id = ?").run(id);
   }
 
-  async listOrders(shopId: string, date?: string) {
+  async deleteOrderEntry(id: string) {
+    db.prepare("DELETE FROM orders WHERE id = ?").run(id)
+  }
+
+  async listOrders(shopId: string, date?: string, startDate?: string) {
     if (date) {
       return db
         .prepare(
@@ -241,11 +271,21 @@ export class SqliteStorage implements IStorage {
         )
         .all(shopId, date) as Order[];
     }
+
+    if (startDate) {
+      return db
+        .prepare(
+          "SELECT id, shop_id as shopId, date, customer_name as customerName, description, quantity, price FROM orders WHERE shop_id = ? AND date >= ? ORDER BY date ASC, created_at DESC",
+        )
+        .all(shopId, startDate) as Order[];
+    }
+
+    const today = new Date().toISOString().split('T')[0];
     return db
       .prepare(
-        "SELECT id, shop_id as shopId, date, customer_name as customerName, description, quantity, price FROM orders WHERE shop_id = ? ORDER BY date DESC, created_at DESC",
+        "SELECT id, shop_id as shopId, date, customer_name as customerName, description, quantity, price FROM orders WHERE shop_id = ? AND date >= ? ORDER BY date ASC, created_at DESC",
       )
-      .all(shopId) as Order[];
+      .all(shopId, today) as Order[];
   }
 
   async addOrder(data: Omit<Order, "id">) {
