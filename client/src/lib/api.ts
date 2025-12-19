@@ -60,6 +60,16 @@ export function createShop(data: Omit<Shop, "id">): Promise<{ shop: Shop }> {
   });
 }
 
+export function updateShop(
+  id: string,
+  data: Partial<Omit<Shop, "id" | "ownerId">>,
+): Promise<{ shop: Shop }> {
+  return request(`${API_URL}/shops/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
 export function fetchCustomers(
   shopId: string,
 ): Promise<{ customers: Customer[] }> {
@@ -100,8 +110,15 @@ export function deleteCustomer(id: string): Promise<void> {
 export function fetchTransactions(
   shopId: string,
   date?: string,
+  startDate?: string,
+  endDate?: string,
 ): Promise<{ transactions: Transaction[] }> {
-  const query = new URLSearchParams({ shopId, ...(date ? { date } : {}) });
+  const query = new URLSearchParams({
+    shopId,
+    ...(date ? { date } : {}),
+    ...(startDate ? { startDate } : {}),
+    ...(endDate ? { endDate } : {})
+  });
   return request(`${API_URL}/transactions?${query.toString()}`);
 }
 
@@ -117,8 +134,13 @@ export function createTransaction(
 export function fetchMilkEntries(
   shopId: string,
   date?: string,
+  month?: string,
 ): Promise<{ entries: MilkEntry[] }> {
-  const query = new URLSearchParams({ shopId, ...(date ? { date } : {}) });
+  const query = new URLSearchParams({
+    shopId,
+    ...(date ? { date } : {}),
+    ...(month ? { month } : {}),
+  });
   return request(`${API_URL}/milk-entries?${query.toString()}`);
 }
 
@@ -174,8 +196,10 @@ export function createOrder(
 
 export function fetchStaff(
   shopId: string,
+  date?: string,
 ): Promise<{ staff: Staff[] }> {
-  return request(`${API_URL}/staff?shopId=${shopId}`);
+  const query = new URLSearchParams({ shopId, ...(date ? { date } : {}) });
+  return request(`${API_URL}/staff?${query.toString()}`);
 }
 
 export function createStaff(
@@ -184,6 +208,22 @@ export function createStaff(
   return request(`${API_URL}/staff`, {
     method: "POST",
     body: JSON.stringify(data),
+  });
+}
+
+export function updateStaff(
+  id: string,
+  data: Partial<Omit<Staff, "id" | "shopId">>,
+): Promise<{ staff: Staff }> {
+  return request(`${API_URL}/staff/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+export function deleteStaff(id: string): Promise<void> {
+  return request(`${API_URL}/staff/${id}`, {
+    method: "DELETE",
   });
 }
 

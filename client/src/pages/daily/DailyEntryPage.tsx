@@ -11,21 +11,23 @@ import { Plus, ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import { format } from "date-fns";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  createMilkEntry,
   createOrder,
   createTransaction,
-  deleteMilkEntry,
   deleteOrder,
   deleteTransaction,
-  fetchMilkEntries,
   fetchOrders,
   fetchTransactions,
+  fetchStaff,
+  setStaffAttendance,
+  fetchStaffAttendance,
 } from "@/lib/api";
 import { toast } from "sonner";
 
 export default function DailyEntryPage() {
   const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [activeTab, setActiveTab] = useState("cashbook");
+  const [attendanceView, setAttendanceView] = useState<"daily" | "monthly">("daily");
+  const [selectedMonth, setSelectedMonth] = useState(format(new Date(), "yyyy-MM"));
   const { currentShopId } = useStore();
   const queryClient = useQueryClient();
 
@@ -34,13 +36,6 @@ export default function DailyEntryPage() {
     category: "vendor",
     note: "",
     amount: "",
-  });
-  const [milkForm, setMilkForm] = useState({
-    provider: "",
-    timeOfDay: "Morning",
-    litres: "",
-    fat: "4.5",
-    rate: "45",
   });
   const [orderForm, setOrderForm] = useState({
     customerName: "",
@@ -55,16 +50,40 @@ export default function DailyEntryPage() {
     enabled: Boolean(currentShopId),
   });
 
-  const milkEntriesQuery = useQuery({
-    queryKey: ["milk-entries", currentShopId, date],
-    queryFn: () => fetchMilkEntries(currentShopId!, date),
-    enabled: Boolean(currentShopId),
-  });
-
   const ordersQuery = useQuery({
     queryKey: ["orders", currentShopId, date],
     queryFn: () => fetchOrders(currentShopId!, date),
     enabled: Boolean(currentShopId),
+  });
+
+  const staffQuery = useQuery({
+    queryKey: ["staff", currentShopId, date],
+    queryFn: () => fetchStaff(currentShopId!, date),
+    enabled: Boolean(currentShopId),
+  });
+
+  const updateAttendanceMutation = useMutation({
+    mutationFn: (payload: { staffId: string; status: "PRESENT" | "ABSENT" }) =>
+      setStaffAttendance({
+        ...payload,
+        date,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["staff", currentShopId, date],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["staff-attendance", currentShopId, selectedMonth],
+      });
+      toast.success("Attendance updated");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const monthlyAttendanceQuery = useQuery({
+    queryKey: ["staff-attendance", currentShopId, selectedMonth],
+    queryFn: () => fetchStaffAttendance(currentShopId!, selectedMonth),
+    enabled: Boolean(currentShopId) && attendanceView === "monthly",
   });
 
   const addTransactionMutation = useMutation({
@@ -90,33 +109,6 @@ export default function DailyEntryPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const addMilkMutation = useMutation({
-    mutationFn: () =>
-      createMilkEntry({
-        shopId: currentShopId!,
-        provider: milkForm.provider,
-        timeOfDay: milkForm.timeOfDay,
-        litres: Number(milkForm.litres),
-        fat: Number(milkForm.fat),
-        rate: Number(milkForm.rate),
-        date,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["milk-entries", currentShopId, date],
-      });
-      setMilkForm({
-        provider: "",
-        timeOfDay: "Morning",
-        litres: "",
-        fat: "4.5",
-        rate: "45",
-      });
-      toast.success("Milk entry added");
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
   const deleteTransactionMutation = useMutation({
     mutationFn: (id: string) => deleteTransaction(id),
     onSuccess: () => {
@@ -124,17 +116,6 @@ export default function DailyEntryPage() {
         queryKey: ["transactions", currentShopId, date],
       });
       toast.success("Entry deleted");
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const deleteMilkMutation = useMutation({
-    mutationFn: (id: string) => deleteMilkEntry(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["milk-entries", currentShopId, date],
-      });
-      toast.success("Milk entry deleted");
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -149,7 +130,7 @@ export default function DailyEntryPage() {
     },
     onError: (err: Error) => toast.error(err.message),
   });
-  
+
 
   const addOrderMutation = useMutation({
     mutationFn: () =>
@@ -197,9 +178,8 @@ export default function DailyEntryPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="grid w-full grid-cols-2 lg:grid-cols-4 bg-muted/40 p-1 rounded-xl h-auto">
+        <TabsList className="grid w-full grid-cols-1 lg:grid-cols-3 bg-muted/40 p-1 rounded-xl h-auto">
           <TabsTrigger value="cashbook" className="py-3 rounded-lg data-[state=active]:bg-background data-[state=active]:shadow-sm transition-all">Daily Cash Book</TabsTrigger>
-          <TabsTrigger value="milk" className="py-3 rounded-lg data-[state=active]:bg-background data-[state=active]:shadow-sm transition-all">Milk Providers</TabsTrigger>
           <TabsTrigger value="orders" className="py-3 rounded-lg data-[state=active]:bg-background data-[state=active]:shadow-sm transition-all">Daily Orders</TabsTrigger>
           <TabsTrigger value="attendance" className="py-3 rounded-lg data-[state=active]:bg-background data-[state=active]:shadow-sm transition-all">Staff Attendance</TabsTrigger>
         </TabsList>
@@ -291,7 +271,7 @@ export default function DailyEntryPage() {
                 <ArrowUp className="h-5 w-5 text-red-600" />
               </CardHeader>
               <CardContent>
-                 <Table>
+                <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Category</TableHead>
@@ -326,7 +306,7 @@ export default function DailyEntryPage() {
                   </TableBody>
                 </Table>
                 <div className="mt-4 grid grid-cols-[1fr_1.5fr_120px_auto] gap-2">
-                   <Select
+                  <Select
                     value={outcomeForm.category}
                     onValueChange={(value) => setOutcomeForm((f) => ({ ...f, category: value }))}
                   >
@@ -372,110 +352,18 @@ export default function DailyEntryPage() {
 
           <Card className="bg-primary/5 border-primary/20">
             <CardContent className="p-6 flex items-center justify-between">
-               <div>
-                 <p className="text-sm font-medium text-muted-foreground">Total Sale Calculation</p>
-                 <p className="text-xs text-muted-foreground">Income - Outcome = Sale</p>
-               </div>
-               <div className="text-right">
-                 <p className="text-3xl font-bold font-heading text-foreground">₹{(totalIncome - totalOutcome).toLocaleString()}</p>
-                 <p className="text-sm text-green-600 font-medium">Net position</p>
-               </div>
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Total Sale Calculation</p>
+                <p className="text-xs text-muted-foreground">Income - Outcome = Sale</p>
+              </div>
+              <div className="text-right">
+                <p className="text-3xl font-bold font-heading text-foreground">₹{(totalIncome - totalOutcome).toLocaleString()}</p>
+                <p className="text-sm text-green-600 font-medium">Net position</p>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
 
-        <TabsContent value="milk" className="animate-in fade-in slide-in-from-bottom-2 duration-300">
-          <Card>
-            <CardHeader>
-              <CardTitle>Milk Collection Register</CardTitle>
-              <CardDescription>Record daily milk collection from providers.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Provider Name</TableHead>
-                    <TableHead>Time</TableHead>
-                    <TableHead>Litres</TableHead>
-                    <TableHead>Fat %</TableHead>
-                    <TableHead>Rate/L</TableHead>
-                    <TableHead className="text-right">Total</TableHead>
-                    <TableHead className="w-[40px]"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                    {(milkEntriesQuery.data?.entries ?? []).map((entry) => (
-                      <TableRow key={entry.id}>
-                        <TableCell className="font-medium">{entry.provider}</TableCell>
-                        <TableCell>{entry.timeOfDay}</TableCell>
-                        <TableCell>{entry.litres}</TableCell>
-                        <TableCell>{entry.fat ?? "-"}</TableCell>
-                        <TableCell>₹{entry.rate ?? "-"}</TableCell>
-                        <TableCell className="text-right font-bold">₹{((entry.litres || 0) * (entry.rate || 0)).toLocaleString()}</TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                            onClick={() => deleteMilkMutation.mutate(entry.id)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  {(milkEntriesQuery.data?.entries ?? []).length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={6} className="text-muted-foreground italic">No milk entries yet</TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-              <div className="grid grid-cols-1 md:grid-cols-5 gap-2 mt-4">
-                <Input
-                  placeholder="Provider"
-                  value={milkForm.provider}
-                  onChange={(e) => setMilkForm((f) => ({ ...f, provider: e.target.value }))}
-                />
-                <Select
-                  value={milkForm.timeOfDay}
-                  onValueChange={(value) => setMilkForm((f) => ({ ...f, timeOfDay: value }))}
-                >
-                  <SelectTrigger><SelectValue placeholder="Time" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Morning">Morning</SelectItem>
-                    <SelectItem value="Evening">Evening</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Input
-                  placeholder="Litres"
-                  type="number"
-                  value={milkForm.litres}
-                  onChange={(e) => setMilkForm((f) => ({ ...f, litres: e.target.value }))}
-                />
-                <Input
-                  placeholder="Fat %"
-                  type="number"
-                  value={milkForm.fat}
-                  onChange={(e) => setMilkForm((f) => ({ ...f, fat: e.target.value }))}
-                />
-                <Input
-                  placeholder="Rate/L"
-                  type="number"
-                  value={milkForm.rate}
-                  onChange={(e) => setMilkForm((f) => ({ ...f, rate: e.target.value }))}
-                />
-              </div>
-              <Button
-                className="mt-3"
-                onClick={() => addMilkMutation.mutate()}
-                disabled={!milkForm.provider || !milkForm.litres}
-              >
-                {addMilkMutation.isPending ? "Saving..." : "Save Milk Entry"}
-              </Button>
-            </CardContent>
-          </Card>
-        </TabsContent>
 
         <TabsContent value="orders" className="animate-in fade-in slide-in-from-bottom-2 duration-300">
           <Card>
@@ -498,24 +386,24 @@ export default function DailyEntryPage() {
                 <TableBody>
                   {(ordersQuery.data?.orders ?? []).map((order) => (
                     <TableRow key={order.id}>
-                    <TableCell className="font-medium">{order.customerName || "-"}</TableCell>
-                    <TableCell className="text-muted-foreground">{order.description || "-"}</TableCell>
-                    <TableCell className="text-right">{order.quantity}</TableCell>
-                    <TableCell className="text-right">₹{order.price.toLocaleString()}</TableCell>
-                    <TableCell className="text-right font-semibold">
-                      ₹{(order.quantity * order.price).toLocaleString()}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                        onClick={() => deleteOrderMutation.mutate(order.id)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>                  
+                      <TableCell className="font-medium">{order.customerName || "-"}</TableCell>
+                      <TableCell className="text-muted-foreground">{order.description || "-"}</TableCell>
+                      <TableCell className="text-right">{order.quantity}</TableCell>
+                      <TableCell className="text-right">₹{order.price.toLocaleString()}</TableCell>
+                      <TableCell className="text-right font-semibold">
+                        ₹{(order.quantity * order.price).toLocaleString()}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          onClick={() => deleteOrderMutation.mutate(order.id)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
                   ))}
                   {(ordersQuery.data?.orders ?? []).length === 0 && (
                     <TableRow>
@@ -573,6 +461,129 @@ export default function DailyEntryPage() {
                   {addOrderMutation.isPending ? "Saving..." : "Save Order"}
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="attendance" className="animate-in fade-in slide-in-from-bottom-2 duration-300">
+          <Card>
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <CardTitle>Staff Attendance</CardTitle>
+                <CardDescription>
+                  {attendanceView === "daily"
+                    ? `Mark attendance for employee for ${format(new Date(date), "MMM d, yyyy")}.`
+                    : `Monthly summary for ${format(new Date(selectedMonth + "-01"), "MMMM yyyy")}.`}
+                </CardDescription>
+              </div>
+              <div className="flex bg-muted p-1 rounded-md">
+                <Button
+                  variant={attendanceView === "daily" ? "secondary" : "ghost"}
+                  size="sm"
+                  onClick={() => setAttendanceView("daily")}
+                  className="h-8 shadow-none"
+                >
+                  Daily
+                </Button>
+                <Button
+                  variant={attendanceView === "monthly" ? "secondary" : "ghost"}
+                  size="sm"
+                  onClick={() => setAttendanceView("monthly")}
+                  className="h-8 shadow-none"
+                >
+                  Monthly
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {attendanceView === "daily" ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Employee Name</TableHead>
+                      <TableHead>Role</TableHead>
+                      <TableHead className="text-right">Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(staffQuery.data?.staff ?? []).map((member: any) => (
+                      <TableRow key={member.id}>
+                        <TableCell className="font-medium">{member.name}</TableCell>
+                        <TableCell className="text-muted-foreground">{member.role || "Staff"}</TableCell>
+                        <TableCell className="text-right">
+                          <Select
+                            value={member.status || "PRESENT"}
+                            onValueChange={(val) =>
+                              updateAttendanceMutation.mutate({
+                                staffId: member.id,
+                                status: val as any
+                              })
+                            }
+                          >
+                            <SelectTrigger className="w-[120px] ml-auto">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="PRESENT">Present</SelectItem>
+                              <SelectItem value="ABSENT">Absent</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <div className="space-y-6">
+                  <div className="flex items-center gap-3 bg-muted/30 p-3 rounded-lg border w-fit">
+                    <Label htmlFor="month-picker" className="font-medium pl-1">Select Month:</Label>
+                    <Input
+                      id="month-picker"
+                      type="month"
+                      value={selectedMonth}
+                      onChange={(e) => setSelectedMonth(e.target.value)}
+                      className="w-auto h-9"
+                    />
+                  </div>
+
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Employee Name</TableHead>
+                        <TableHead>Role</TableHead>
+                        <TableHead className="text-center">Days Present</TableHead>
+                        <TableHead className="text-right">Daily Rate</TableHead>
+                        <TableHead className="text-right">Total Pay</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(staffQuery.data?.staff ?? []).map((member: any) => {
+                        const attendance = monthlyAttendanceQuery.data?.entries ?? [];
+                        const presentDays = attendance.filter(
+                          (a: any) => a.staffId === member.id && a.status === "PRESENT"
+                        ).length;
+                        const totalPay = presentDays * member.dailyRate;
+
+                        return (
+                          <TableRow key={member.id}>
+                            <TableCell className="font-medium">{member.name}</TableCell>
+                            <TableCell className="text-muted-foreground">{member.role || "Staff"}</TableCell>
+                            <TableCell className="text-center font-bold text-green-600">{presentDays}</TableCell>
+                            <TableCell className="text-right">₹{member.dailyRate}</TableCell>
+                            <TableCell className="text-right font-bold text-primary">₹{totalPay.toLocaleString()}</TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+
+              {(staffQuery.data?.staff ?? []).length === 0 && !staffQuery.isLoading && (
+                <div className="text-center text-muted-foreground py-12">
+                  No staff members found.
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

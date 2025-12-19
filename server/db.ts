@@ -91,9 +91,24 @@ export function initDb() {
       name TEXT NOT NULL,
       role TEXT,
       daily_rate REAL NOT NULL,
+      created_date TEXT NOT NULL,
+      deleted_date TEXT,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
   `).run();
+
+  // Migration: ensure staff table has created_date and deleted_date columns
+  const staffColumns = db.prepare("PRAGMA table_info(staff)").all() as any[];
+  const hasCreatedDate = staffColumns.some((col) => col.name === "created_date");
+  const hasDeletedDate = staffColumns.some((col) => col.name === "deleted_date");
+
+  if (!hasCreatedDate) {
+    db.prepare("ALTER TABLE staff ADD COLUMN created_date TEXT").run();
+    db.prepare("UPDATE staff SET created_date = date('now') WHERE created_date IS NULL").run();
+  }
+  if (!hasDeletedDate) {
+    db.prepare("ALTER TABLE staff ADD COLUMN deleted_date TEXT").run();
+  }
 
   db.prepare(`
     CREATE TABLE IF NOT EXISTS staff_attendance (

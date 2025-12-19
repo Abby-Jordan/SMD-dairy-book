@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useStore } from "@/lib/store";
-import { 
-  LayoutDashboard, 
-  Store, 
-  Users, 
-  Milk, 
-  NotebookPen, 
-  ShoppingBag, 
-  FileBarChart, 
+import {
+  LayoutDashboard,
+  Store,
+  Users,
+  Milk,
+  NotebookPen,
+  ShoppingBag,
+  FileBarChart,
   LogOut,
   Menu,
   X
@@ -77,8 +77,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 <button
                   className={cn(
                     "w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors",
-                    isActive 
-                      ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm" 
+                    isActive
+                      ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
                       : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground text-sidebar-foreground/80"
                   )}
                 >
@@ -95,7 +95,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="flex items-center gap-3 px-2 py-2">
           <Avatar className="h-8 w-8 border border-border">
             <AvatarImage src="" />
-            <AvatarFallback className="bg-primary/10 text-primary text-xs">MP</AvatarFallback>
+            <AvatarFallback className="bg-primary/10 text-primary text-xs">
+              {user?.name?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()}
+            </AvatarFallback>
           </Avatar>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium truncate">{user?.name}</p>
@@ -127,8 +129,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <div className="flex-1 flex flex-col h-full overflow-hidden relative">
         <header className="md:hidden h-14 border-b border-border bg-sidebar flex items-center px-4 justify-between shrink-0">
           <div className="flex items-center gap-2">
-             <img src={logoUrl} alt="DairyBook" className="h-6 w-6 rounded-sm" />
-             <span className="font-heading font-bold text-lg">DairyBook</span>
+            <img src={logoUrl} alt="DairyBook" className="h-6 w-6 rounded-sm" />
+            <span className="font-heading font-bold text-lg">DairyBook</span>
           </div>
           <Button variant="ghost" size="icon" onClick={() => setIsMobileMenuOpen(true)}>
             <Menu className="h-5 w-5" />

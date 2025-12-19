@@ -84,6 +84,15 @@ export async function registerRoutes(
     }
   });
 
+  app.patch("/api/shops/:id", async (req, res, next) => {
+    try {
+      const shop = await storage.updateShop(req.params.id, req.body);
+      res.json({ shop });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/customers", async (req, res, next) => {
     try {
       const shopId = req.query.shopId as string;
@@ -138,8 +147,10 @@ export async function registerRoutes(
     try {
       const shopId = req.query.shopId as string;
       const date = req.query.date as string | undefined;
+      const startDate = req.query.startDate as string | undefined;
+      const endDate = req.query.endDate as string | undefined;
       if (!shopId) return res.status(400).json({ message: "shopId is required" });
-      const transactions = await storage.listTransactions(shopId, date);
+      const transactions = await storage.listTransactions(shopId, date, startDate, endDate);
       res.json({ transactions });
     } catch (error) {
       next(error);
@@ -189,8 +200,9 @@ export async function registerRoutes(
     try {
       const shopId = req.query.shopId as string;
       const date = req.query.date as string | undefined;
+      const month = req.query.month as string | undefined;
       if (!shopId) return res.status(400).json({ message: "shopId is required" });
-      const entries = await storage.listMilkEntries(shopId, date);
+      const entries = await storage.listMilkEntries(shopId, date, month);
       res.json({ entries });
     } catch (error) {
       next(error);
@@ -277,8 +289,9 @@ export async function registerRoutes(
   app.get("/api/staff", async (req, res, next) => {
     try {
       const shopId = req.query.shopId as string;
+      const date = req.query.date as string | undefined;
       if (!shopId) return res.status(400).json({ message: "shopId is required" });
-      const staff = await storage.listStaff(shopId);
+      const staff = await storage.listStaff(shopId, date);
       res.json({ staff });
     } catch (error) {
       next(error);
@@ -291,11 +304,50 @@ export async function registerRoutes(
         .omit({ id: true })
         .safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Invalid staff payload" });
+        return res.status(400).json({ message: "Invalid staff payload", details: parsed.error });
       }
       const staff = await storage.createStaff(parsed.data as any);
       res.status(201).json({ staff });
     } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/api/staff/:id/delete", async (req, res, next) => {
+    try {
+      console.log("[Routes] POST /api/staff/:id/delete Hit, id:", req.params.id);
+      await storage.deleteStaff(req.params.id);
+      res.status(200).json({ success: true, message: "Staff deleted successfully" });
+    } catch (error) {
+      console.error("[Routes] POST /api/staff/:id/delete Error:", error);
+      next(error);
+    }
+  });
+
+  app.patch("/api/staff/:id", async (req, res, next) => {
+    try {
+      console.log("[Routes] PATCH /api/staff/:id Hit, id:", req.params.id);
+      const parsed = staffSchema
+        .omit({ id: true, shopId: true })
+        .partial()
+        .safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ message: "Invalid staff update payload" });
+      }
+      const staff = await storage.updateStaff(req.params.id, parsed.data);
+      res.json({ staff });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete("/api/staff/:id", async (req, res, next) => {
+    try {
+      console.log("[Routes] DELETE /api/staff/:id Hit, id:", req.params.id);
+      await storage.deleteStaff(req.params.id);
+      res.status(200).json({ success: true, message: "Staff deleted successfully" });
+    } catch (error) {
+      console.error("[Routes] DELETE /api/staff/:id Error:", error);
       next(error);
     }
   });
@@ -315,13 +367,21 @@ export async function registerRoutes(
 
   app.post("/api/staff-attendance", async (req, res, next) => {
     try {
-      const parsed = staffAttendanceSchema
-        .omit({ id: true })
-        .safeParse(req.body);
+      console.log("[StaffAttendance] Received Payload:", JSON.stringify(req.body));
+      const parsed = staffAttendanceSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Invalid attendance payload" });
+        const errorDetails = parsed.error.format();
+        console.error("[StaffAttendance] Validation Error:", JSON.stringify(errorDetails));
+        return res.status(400).json({
+          message: "Invalid attendance payload",
+          details: errorDetails,
+          received: req.body
+        });
       }
-      const entry = await storage.setStaffAttendance(parsed.data as any);
+      const data = parsed.data;
+      // Ensure we don't pass 'id' to storage if it's there
+      const { id: _id, ...storageData } = data;
+      const entry = await storage.setStaffAttendance(storageData as any);
       res.status(201).json({ entry });
     } catch (error) {
       next(error);

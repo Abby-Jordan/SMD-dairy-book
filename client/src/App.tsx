@@ -1,7 +1,7 @@
 import { Switch, Route, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { Toaster } from "@/components/ui/toaster";
+import { Toaster } from "./components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import LoginPage from "@/pages/auth/LoginPage";
@@ -13,6 +13,7 @@ import CustomerDetailPage from "@/pages/customers/CustomerDetailPage";
 import StaffPage from "@/pages/staff/StaffPage";
 import OrdersPage from "@/pages/orders/OrdersPage";
 import ReportsPage from "@/pages/reports/ReportsPage";
+import MilkProvidersPage from "@/pages/milk/MilkProvidersPage";
 import AppLayout from "@/components/layout/AppLayout";
 import { useStore } from "@/lib/store";
 
@@ -29,7 +30,7 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
   }
 
   if (Component === ShopSelectionPage) {
-     return <ShopSelectionPage />;
+    return <ShopSelectionPage />;
   }
 
   return (
@@ -68,8 +69,7 @@ function Router() {
         <ProtectedRoute component={ReportsPage} />
       </Route>
       <Route path="/providers">
-         {/* Reusing Daily Entry's Milk tab logic or placeholder for now */}
-        <ProtectedRoute component={DailyEntryPage} />
+        <ProtectedRoute component={MilkProvidersPage} />
       </Route>
       {/* Fallback to 404 */}
       <Route component={NotFound} />

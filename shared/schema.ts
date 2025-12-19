@@ -64,10 +64,12 @@ export const staffSchema = z.object({
   name: z.string(),
   role: z.string().optional(),
   dailyRate: z.number(),
+  createdDate: z.string(),
+  deletedDate: z.string().optional().nullable(),
 });
 
 export const staffAttendanceSchema = z.object({
-  id: z.string(),
+  id: z.string().optional(),
   staffId: z.string(),
   date: z.string(),
   status: z.enum(["PRESENT", "ABSENT"]),

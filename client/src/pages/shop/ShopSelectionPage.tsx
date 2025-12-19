@@ -10,12 +10,21 @@ import { createShop, fetchShops } from "@/lib/api";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { useState } from "react";
+import { updateShop } from "@/lib/api";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Edit2 } from "lucide-react";
 
 export default function ShopSelectionPage() {
   const { setCurrentShop, user, logout } = useStore();
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const [newShop, setNewShop] = useState({ name: "", address: "" });
+
+  // Edit Shop State
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [editingShop, setEditingShop] = useState<{ id: string, name: string, address: string } | null>(null);
+  const [editForm, setEditForm] = useState({ name: "", address: "" });
 
   const shopsQuery = useQuery({
     queryKey: ["shops", user?.id],
@@ -38,17 +47,36 @@ export default function ShopSelectionPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const updateShopMutation = useMutation({
+    mutationFn: (data: { name: string; address: string }) =>
+      updateShop(editingShop!.id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["shops", user?.id] });
+      toast.success("Shop details updated");
+      setIsEditOpen(false);
+      setEditingShop(null);
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   const handleSelectShop = (shopId: string) => {
     setCurrentShop(shopId);
     setLocation("/dashboard");
+  };
+
+  const handleEditClick = (e: React.MouseEvent, shop: any) => {
+    e.stopPropagation();
+    setEditingShop(shop);
+    setEditForm({ name: shop.name, address: shop.address });
+    setIsEditOpen(true);
   };
 
   return (
     <div className="min-h-screen bg-muted/20">
       <header className="bg-background border-b border-border py-4 px-6 md:px-12 flex justify-between items-center">
         <div className="flex items-center gap-3">
-           <img src={logoUrl} alt="DairyBook" className="h-8 w-8 rounded-md" />
-           <h1 className="font-heading font-bold text-xl">DairyBook</h1>
+          <img src={logoUrl} alt="DairyBook" className="h-8 w-8 rounded-md" />
+          <h1 className="font-heading font-bold text-xl">DairyBook</h1>
         </div>
         <div className="flex items-center gap-4">
           <span className="text-sm text-muted-foreground hidden sm:inline">Logged in as <span className="font-medium text-foreground">{user?.email}</span></span>
@@ -85,7 +113,12 @@ export default function ShopSelectionPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {shopsQuery.data?.shops.map((shop) => (
-            <Card key={shop.id} className="hover-elevate-2 transition-all cursor-pointer group border-transparent hover:border-primary/20" onClick={() => handleSelectShop(shop.id)}>
+            <Card key={shop.id} className="hover-elevate-2 transition-all cursor-pointer group border-transparent hover:border-primary/20 relative" onClick={() => handleSelectShop(shop.id)}>
+              <div className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-background" onClick={(e) => handleEditClick(e, shop)}>
+                  <Edit2 className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+                </Button>
+              </div>
               <CardHeader className="pb-3">
                 <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center mb-2 group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
                   <Store className="h-5 w-5" />
@@ -107,6 +140,30 @@ export default function ShopSelectionPage() {
               </CardFooter>
             </Card>
           ))}
+
+          <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
+            <DialogContent onClick={(e) => e.stopPropagation()}>
+              <DialogHeader>
+                <DialogTitle>Edit Shop Details</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                  <Label>Shop Name</Label>
+                  <Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Address</Label>
+                  <Input value={editForm.address} onChange={e => setEditForm({ ...editForm, address: e.target.value })} />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setIsEditOpen(false)}>Cancel</Button>
+                <Button onClick={() => updateShopMutation.mutate(editForm)} disabled={updateShopMutation.isPending}>
+                  {updateShopMutation.isPending ? "Saving..." : "Save Changes"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
           {/* Add New Placeholder */}
           <button className="h-full min-h-[200px] rounded-xl border-2 border-dashed border-muted-foreground/20 hover:border-primary/50 hover:bg-primary/5 flex flex-col items-center justify-center gap-3 transition-all group text-muted-foreground hover:text-primary" onClick={() => {

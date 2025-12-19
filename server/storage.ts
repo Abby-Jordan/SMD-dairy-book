@@ -33,14 +33,17 @@ export interface IStorage {
   deleteTransaction(id: string): Promise<void>;
   deleteMilkEntry(id: string): Promise<void>;
   deleteOrderEntry(id: string): Promise<void>;
-  listOrders(shopId: string, date?: string): Promise<Order[]>;
+  listOrders(shopId: string, date?: string, startDate?: string): Promise<Order[]>;
   addOrder(data: Omit<Order, "id">): Promise<Order>;
-  listStaff(shopId: string): Promise<Staff[]>;
+  listStaff(shopId: string, date?: string): Promise<Staff[]>;
   createStaff(data: Omit<Staff, "id">): Promise<Staff>;
+  updateStaff(id: string, data: Partial<Omit<Staff, "id" | "shopId">>): Promise<Staff>;
+  deleteStaff(id: string): Promise<void>;
   listStaffAttendance(shopId: string, month?: string, staffId?: string): Promise<StaffAttendance[]>;
   setStaffAttendance(data: Omit<StaffAttendance, "id">): Promise<StaffAttendance>;
   listCustomerPayments(customerId: string): Promise<CustomerPayment[]>;
   addCustomerPayment(data: Omit<CustomerPayment, "id">): Promise<CustomerPayment>;
+  updateShop(id: string, data: Partial<Omit<Shop, "id" | "ownerId">>): Promise<Shop>;
 }
 
 export class SqliteStorage implements IStorage {
@@ -56,9 +59,9 @@ export class SqliteStorage implements IStorage {
     if (existing.count === 0) {
       const defaultUser = {
         id: randomUUID(),
-        email: "owner@dairybook.com",
-        name: "Mukesh Patel",
-        password: bcrypt.hashSync("password", 10),
+        email: "mahakalidairy@gmail.com",
+        name: "Balwantsingh Deora",
+        password: bcrypt.hashSync("mahakalidairy97", 10),
       };
 
       db.prepare(
@@ -68,39 +71,7 @@ export class SqliteStorage implements IStorage {
       const shopId = randomUUID();
       db.prepare(
         "INSERT INTO shops (id, name, address, owner_id) VALUES (?, ?, ?, ?)",
-      ).run(shopId, "Gokul Dairy - Main Branch", "123 Market Road, Surat", defaultUser.id);
-
-      const customers = [
-        {
-          id: randomUUID(),
-          shop_id: shopId,
-          name: "Rahul Sharma",
-          phone: "9876543210",
-          address: "Block A, 101",
-          balance: 1500,
-        },
-        {
-          id: randomUUID(),
-          shop_id: shopId,
-          name: "Priya Singh",
-          phone: "9876543211",
-          address: "Block B, 202",
-          balance: 0,
-        },
-        {
-          id: randomUUID(),
-          shop_id: shopId,
-          name: "Amit Verma",
-          phone: "9876543212",
-          address: "Near Temple",
-          balance: 450,
-        },
-      ];
-
-      const stmt = db.prepare(
-        "INSERT INTO customers (id, shop_id, name, phone, address, balance) VALUES (@id, @shop_id, @name, @phone, @address, @balance)",
-      );
-      customers.forEach((c) => stmt.run(c));
+      ).run(shopId, "Mahakali Dairy", "Main Market", defaultUser.id);
     }
   }
 
@@ -135,6 +106,24 @@ export class SqliteStorage implements IStorage {
       "INSERT INTO shops (id, name, address, owner_id) VALUES (?, ?, ?, ?)",
     ).run(id, data.name, data.address, data.ownerId);
     return { ...data, id };
+  }
+
+  async updateShop(id: string, data: Partial<Omit<Shop, "id" | "ownerId">>) {
+    const fields = Object.keys(data);
+    if (fields.length === 0) {
+      const existing = db.prepare("SELECT * FROM shops WHERE id = ?").get(id) as Shop | undefined;
+      if (!existing) throw new Error("Shop not found");
+      return existing;
+    }
+
+    const setClause = fields.map((f) => `${f} = ?`).join(", ");
+    const values = fields.map((f) => (data as any)[f]);
+
+    db.prepare(`UPDATE shops SET ${setClause} WHERE id = ?`).run(...values, id);
+
+    const updated = db.prepare("SELECT id, name, address, owner_id as ownerId FROM shops WHERE id = ?").get(id) as Shop | undefined;
+    if (!updated) throw new Error("Shop not found after update");
+    return updated;
   }
 
   async getCustomers(shopId: string) {
@@ -188,7 +177,7 @@ export class SqliteStorage implements IStorage {
     db.prepare("DELETE FROM customers WHERE id = ?").run(id);
   }
 
-  async listTransactions(shopId: string, date?: string) {
+  async listTransactions(shopId: string, date?: string, startDate?: string, endDate?: string) {
     if (date) {
       return db
         .prepare(
@@ -196,6 +185,15 @@ export class SqliteStorage implements IStorage {
         )
         .all(shopId, date) as Transaction[];
     }
+
+    if (startDate && endDate) {
+      return db
+        .prepare(
+          "SELECT id, shop_id as shopId, date, type, category, amount, description FROM transactions WHERE shop_id = ? AND date BETWEEN ? AND ? ORDER BY date DESC, created_at DESC",
+        )
+        .all(shopId, startDate, endDate) as Transaction[];
+    }
+
     return db
       .prepare(
         "SELECT id, shop_id as shopId, date, type, category, amount, description FROM transactions WHERE shop_id = ? ORDER BY date DESC",
@@ -219,7 +217,7 @@ export class SqliteStorage implements IStorage {
     return { ...data, id };
   }
 
-  async listMilkEntries(shopId: string, date?: string) {
+  async listMilkEntries(shopId: string, date?: string, month?: string) {
     if (date) {
       return db
         .prepare(
@@ -227,11 +225,17 @@ export class SqliteStorage implements IStorage {
         )
         .all(shopId, date) as MilkEntry[];
     }
-    return db
-      .prepare(
-        "SELECT id, shop_id as shopId, provider, date, time_of_day as timeOfDay, litres, fat, rate FROM milk_entries WHERE shop_id = ? ORDER BY created_at DESC",
-      )
-      .all(shopId) as MilkEntry[];
+
+    if (month) {
+      return db
+        .prepare(
+          "SELECT id, shop_id as shopId, provider, date, time_of_day as timeOfDay, litres, fat, rate FROM milk_entries WHERE shop_id = ? AND date LIKE ? ORDER BY date ASC, created_at DESC",
+        )
+        .all(shopId, `${month}%`) as MilkEntry[];
+    }
+
+    // If neither date nor month is provided, return empty to prevent showing all historical data
+    return [];
   }
 
   async addMilkEntry(data: Omit<MilkEntry, "id">) {
@@ -304,20 +308,74 @@ export class SqliteStorage implements IStorage {
     return { ...data, id };
   }
 
-  async listStaff(shopId: string) {
-    return db
+  async listStaff(shopId: string, date?: string) {
+    if (!date) {
+      return db
+        .prepare(
+          "SELECT id, shop_id as shopId, name, role, daily_rate as dailyRate, created_date as createdDate, deleted_date as deletedDate FROM staff WHERE shop_id = ? AND deleted_date IS NULL ORDER BY name ASC",
+        )
+        .all(shopId) as Staff[];
+    }
+
+    const staffList = db
       .prepare(
-        "SELECT id, shop_id as shopId, name, role, daily_rate as dailyRate FROM staff WHERE shop_id = ? ORDER BY created_at DESC",
+        "SELECT id, shop_id as shopId, name, role, daily_rate as dailyRate, created_date as createdDate, deleted_date as deletedDate FROM staff WHERE shop_id = ? AND created_date <= ? AND (deleted_date IS NULL OR deleted_date > ?) ORDER BY name ASC",
       )
-      .all(shopId) as Staff[];
+      .all(shopId, date, date) as Staff[];
+
+    const staffWithStatus = staffList.map((staff) => {
+      const attendance = db
+        .prepare(
+          "SELECT status FROM staff_attendance WHERE staff_id = ? AND date <= ? ORDER BY date DESC LIMIT 1",
+        )
+        .get(staff.id, date) as { status: string } | undefined;
+
+      return {
+        ...staff,
+        status: attendance ? attendance.status : "PRESENT",
+      };
+    });
+
+    return staffWithStatus as Staff[];
   }
 
   async createStaff(data: Omit<Staff, "id">) {
     const id = randomUUID();
     db.prepare(
-      "INSERT INTO staff (id, shop_id, name, role, daily_rate) VALUES (?, ?, ?, ?, ?)",
-    ).run(id, data.shopId, data.name, data.role ?? null, data.dailyRate);
+      "INSERT INTO staff (id, shop_id, name, role, daily_rate, created_date) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run(
+      id,
+      data.shopId,
+      data.name,
+      data.role ?? null,
+      data.dailyRate,
+      data.createdDate,
+    );
     return { ...data, id };
+  }
+
+  async updateStaff(id: string, data: Partial<Omit<Staff, "id" | "shopId">>) {
+    const fields = Object.keys(data);
+    if (fields.length > 0) {
+      const setClause = fields.map((f) => `${f.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)} = ?`).join(", ");
+      const values = fields.map((f) => (data as any)[f]);
+      db.prepare(`UPDATE staff SET ${setClause} WHERE id = ?`).run(...values, id);
+    }
+
+    const updated = db
+      .prepare(
+        "SELECT id, shop_id as shopId, name, role, daily_rate as dailyRate, created_date as createdDate, deleted_date as deletedDate FROM staff WHERE id = ?",
+      )
+      .get(id) as Staff | undefined;
+    if (!updated) throw new Error("Staff not found after update");
+    return updated;
+  }
+
+  async deleteStaff(id: string) {
+    console.log("[Storage] Soft deleting staff:", id);
+    // Soft delete by setting deleted_date to today
+    const today = new Date().toISOString().split('T')[0];
+    db.prepare("UPDATE staff SET deleted_date = ? WHERE id = ?").run(today, id);
   }
 
   async listStaffAttendance(shopId: string, month?: string, staffId?: string) {

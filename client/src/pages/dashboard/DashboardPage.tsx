@@ -1,11 +1,11 @@
 import { useStore } from "@/lib/store";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { 
-  TrendingUp, 
-  TrendingDown, 
-  IndianRupee, 
-  Users, 
+import {
+  TrendingUp,
+  TrendingDown,
+  IndianRupee,
+  Users,
   ArrowRight,
   Droplets
 } from "lucide-react";
@@ -22,25 +22,53 @@ import {
   Line
 } from "recharts";
 import { useQuery } from "@tanstack/react-query";
-import { fetchCustomers, fetchTransactions } from "@/lib/api";
-import { format } from "date-fns";
+import { fetchCustomers, fetchTransactions, fetchMilkEntries, fetchShops } from "@/lib/api";
+import { format, subDays } from "date-fns";
+
 
 export default function DashboardPage() {
   const { currentShopId } = useStore();
+
+  // Find current shop details
+  const shopQuery = useQuery({
+    queryKey: ["shops", currentShopId],
+    queryFn: () => fetchShops(currentShopId!),
+    enabled: Boolean(currentShopId),
+  });
+
+  const currentShop = shopQuery.data?.shops.find(s => s.id === currentShopId);
+
   const customersQuery = useQuery({
     queryKey: ["customers", currentShopId],
     queryFn: () => fetchCustomers(currentShopId!),
     enabled: Boolean(currentShopId),
   });
 
+  const today = format(new Date(), "yyyy-MM-dd");
+  const lastWeek = format(subDays(new Date(), 7), "yyyy-MM-dd");
+
   const transactionsQuery = useQuery({
-    queryKey: ["transactions", currentShopId],
-    queryFn: () => fetchTransactions(currentShopId!),
+    queryKey: ["transactions", currentShopId, today],
+    queryFn: () => fetchTransactions(currentShopId!, today),
+    enabled: Boolean(currentShopId),
+  });
+
+  const weeklyTransactionsQuery = useQuery({
+    queryKey: ["transactions-weekly", currentShopId, lastWeek, today],
+    queryFn: () => fetchTransactions(currentShopId!, undefined, lastWeek, today),
+    enabled: Boolean(currentShopId),
+  });
+
+  const milkQuery = useQuery({
+    queryKey: ["milk-entries", currentShopId, today],
+    queryFn: () => fetchMilkEntries(currentShopId!, today),
     enabled: Boolean(currentShopId),
   });
 
   const customers = customersQuery.data?.customers ?? [];
   const transactions = transactionsQuery.data?.transactions ?? [];
+
+  // Calculate today's financials
   const income = transactions
     .filter((t) => t.type === "INCOME")
     .reduce((sum, t) => sum + t.amount, 0);
@@ -48,10 +76,37 @@ export default function DashboardPage() {
     .filter((t) => t.type === "OUTCOME")
     .reduce((sum, t) => sum + t.amount, 0);
 
-  const chartData = transactions.slice(0, 7).map((t) => ({
-    name: format(new Date(t.date), "MMM d"),
-    income: t.type === "INCOME" ? t.amount : 0,
-    outcome: t.type === "OUTCOME" ? t.amount : 0,
+  // Calculate milk stats
+  const milkEntries = milkQuery.data?.entries ?? [];
+  const totalMilkLitres = milkEntries.reduce((sum, entry) => sum + entry.litres, 0);
+  const avgFat = milkEntries.length > 0
+    ? (milkEntries.reduce((sum, entry) => sum + (entry.fat || 0), 0) / milkEntries.length).toFixed(1)
+    : "0.0";
+
+  // Calculate weekly chart data
+  const weeklyTransactions = weeklyTransactionsQuery.data?.transactions ?? [];
+
+  // Create a map of last 7 days initialized to 0
+  const last7DaysMap = new Map<string, { income: number; outcome: number }>();
+  for (let i = 6; i >= 0; i--) {
+    const d = subDays(new Date(), i);
+    last7DaysMap.set(format(d, "yyyy-MM-dd"), { income: 0, outcome: 0 });
+  }
+
+  // Populate map with actual data
+  weeklyTransactions.forEach(t => {
+    const dayStats = last7DaysMap.get(t.date);
+    if (dayStats) {
+      if (t.type === "INCOME") dayStats.income += t.amount;
+      if (t.type === "OUTCOME") dayStats.outcome += t.amount;
+    }
+  });
+
+  // Convert to array for chart
+  const chartData = Array.from(last7DaysMap.entries()).map(([dateStr, stats]) => ({
+    name: format(new Date(dateStr), "MMM d"),
+    income: stats.income,
+    outcome: stats.outcome,
   }));
 
   return (
@@ -61,6 +116,7 @@ export default function DashboardPage() {
           <h2 className="text-3xl font-heading font-bold tracking-tight">Dashboard</h2>
           <p className="text-muted-foreground">Overview of your business performance today.</p>
         </div>
+
         <div className="flex gap-2">
           <Link href="/daily">
             <Button className="shadow-lg hover-elevate">
@@ -84,7 +140,7 @@ export default function DashboardPage() {
             </p>
           </CardContent>
         </Card>
-        
+
         <Card className="hover-elevate">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Outcome (Today)</CardTitle>
@@ -98,16 +154,16 @@ export default function DashboardPage() {
             </p>
           </CardContent>
         </Card>
-        
+
         <Card className="hover-elevate">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active Customers</CardTitle>
+            <CardTitle className="text-sm font-medium">Total Customers</CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{customers.length}</div>
             <p className="text-xs text-muted-foreground mt-1">
-              +2 new this month
+              Overview of active customers
             </p>
           </CardContent>
         </Card>
@@ -118,9 +174,9 @@ export default function DashboardPage() {
             <Droplets className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">450 L</div>
+            <div className="text-2xl font-bold">{totalMilkLitres.toFixed(1)} L</div>
             <p className="text-xs text-muted-foreground mt-1">
-              Avg Fat: 4.5%
+              Avg Fat: {avgFat}%
             </p>
           </CardContent>
         </Card>
@@ -136,12 +192,12 @@ export default function DashboardPage() {
             <ResponsiveContainer width="100%" height={350}>
               <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis 
-                  dataKey="name" 
-                  stroke="#888888" 
-                  fontSize={12} 
-                  tickLine={false} 
-                  axisLine={false} 
+                <XAxis
+                  dataKey="name"
+                  stroke="#888888"
+                  fontSize={12}
+                  tickLine={false}
+                  axisLine={false}
                 />
                 <YAxis
                   stroke="#888888"
@@ -150,7 +206,7 @@ export default function DashboardPage() {
                   axisLine={false}
                   tickFormatter={(value) => `₹${value}`}
                 />
-                <Tooltip 
+                <Tooltip
                   cursor={{ fill: 'transparent' }}
                   contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
                 />
