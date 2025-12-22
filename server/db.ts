@@ -1,8 +1,7 @@
-import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
 
-let _db: Database.Database | null = null;
+let _db: any = null;
 
 export const getDb = () => {
   if (!_db) {
@@ -15,6 +14,9 @@ export const getDb = () => {
       fs.mkdirSync(dataDir, { recursive: true });
     }
 
+    // Lazy load better-sqlite3 only when needed
+    // Use dynamic import or require if necessary for native modules
+    const Database = require("better-sqlite3");
     _db = new Database(dbPath);
     _db.pragma("journal_mode = WAL");
   }

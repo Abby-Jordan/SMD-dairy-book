@@ -1,8 +1,12 @@
 import { app, setupApp } from "../server/index";
+import { Request, Response } from "express";
 
-// Initialize the app
-setupApp().catch(err => {
-    console.error("Failed to setup app", err);
-});
+let initialized = false;
 
-export default app;
+export default async function handler(req: Request, res: Response) {
+    if (!initialized) {
+        await setupApp();
+        initialized = true;
+    }
+    return app(req, res);
+}
