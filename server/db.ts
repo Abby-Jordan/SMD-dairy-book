@@ -2,17 +2,31 @@ import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
 
-const dataDir = path.join(process.cwd(), "data");
-const dbPath = path.join(dataDir, "dairybook.db");
+let _db: Database.Database | null = null;
 
-fs.mkdirSync(dataDir, { recursive: true });
+export const getDb = () => {
+  if (!_db) {
+    const dataDir = path.join(process.cwd(), "data");
+    const dbPath = path.join(dataDir, "dairybook.db");
 
-export const db = new Database(dbPath);
+    // Only try to create directory if we are not in a serverless environment or if we really need to
+    // But on Vercel, we should ideally not be using SQLite if DATABASE_URL is present.
+    if (!process.env.VERCEL) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
 
-db.pragma("journal_mode = WAL");
+    _db = new Database(dbPath);
+    _db.pragma("journal_mode = WAL");
+  }
+  return _db;
+};
+
+// For backward compatibility but should be used carefully
+export const db = undefined as any; // We will fix consumers to use getDb() or handle this better
 
 export function initDb() {
-  db.prepare(`
+  const database = getDb();
+  database.prepare(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT UNIQUE NOT NULL,
@@ -22,7 +36,7 @@ export function initDb() {
     )
   `).run();
 
-  db.prepare(`
+  database.prepare(`
     CREATE TABLE IF NOT EXISTS shops (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -32,7 +46,7 @@ export function initDb() {
     )
   `).run();
 
-  db.prepare(`
+  database.prepare(`
     CREATE TABLE IF NOT EXISTS customers (
       id TEXT PRIMARY KEY,
       shop_id TEXT NOT NULL REFERENCES shops(id),
@@ -44,7 +58,7 @@ export function initDb() {
     )
   `).run();
 
-  db.prepare(`
+  database.prepare(`
     CREATE TABLE IF NOT EXISTS transactions (
       id TEXT PRIMARY KEY,
       shop_id TEXT NOT NULL REFERENCES shops(id),
@@ -57,7 +71,7 @@ export function initDb() {
     )
   `).run();
 
-  db.prepare(`
+  database.prepare(`
     CREATE TABLE IF NOT EXISTS milk_entries (
       id TEXT PRIMARY KEY,
       shop_id TEXT NOT NULL REFERENCES shops(id),
@@ -71,7 +85,7 @@ export function initDb() {
     )
   `).run();
 
-  db.prepare(`
+  database.prepare(`
     CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY,
       shop_id TEXT NOT NULL REFERENCES shops(id),
@@ -84,7 +98,7 @@ export function initDb() {
     )
   `).run();
 
-  db.prepare(`
+  database.prepare(`
     CREATE TABLE IF NOT EXISTS staff (
       id TEXT PRIMARY KEY,
       shop_id TEXT NOT NULL REFERENCES shops(id),
@@ -98,19 +112,19 @@ export function initDb() {
   `).run();
 
   // Migration: ensure staff table has created_date and deleted_date columns
-  const staffColumns = db.prepare("PRAGMA table_info(staff)").all() as any[];
+  const staffColumns = database.prepare("PRAGMA table_info(staff)").all() as any[];
   const hasCreatedDate = staffColumns.some((col) => col.name === "created_date");
   const hasDeletedDate = staffColumns.some((col) => col.name === "deleted_date");
 
   if (!hasCreatedDate) {
-    db.prepare("ALTER TABLE staff ADD COLUMN created_date TEXT").run();
-    db.prepare("UPDATE staff SET created_date = date('now') WHERE created_date IS NULL").run();
+    database.prepare("ALTER TABLE staff ADD COLUMN created_date TEXT").run();
+    database.prepare("UPDATE staff SET created_date = date('now') WHERE created_date IS NULL").run();
   }
   if (!hasDeletedDate) {
-    db.prepare("ALTER TABLE staff ADD COLUMN deleted_date TEXT").run();
+    database.prepare("ALTER TABLE staff ADD COLUMN deleted_date TEXT").run();
   }
 
-  db.prepare(`
+  database.prepare(`
     CREATE TABLE IF NOT EXISTS staff_attendance (
       id TEXT PRIMARY KEY,
       staff_id TEXT NOT NULL REFERENCES staff(id),
@@ -120,7 +134,7 @@ export function initDb() {
     )
   `).run();
 
-  db.prepare(`
+  database.prepare(`
     CREATE TABLE IF NOT EXISTS customer_payments (
       id TEXT PRIMARY KEY,
       customer_id TEXT NOT NULL REFERENCES customers(id),

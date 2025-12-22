@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
-import { db as sqliteDb, initDb } from "./db";
+import { getDb, initDb } from "./db";
 import { db as pgDb } from "./db_pg";
 import { eq, like, desc, and, sql, gte, lte } from "drizzle-orm";
 import {
@@ -27,8 +27,10 @@ import type {
   StaffAttendance as StaffAttendanceType,
 } from "@shared/schema";
 
-// Initialize SQLite DB
-initDb();
+// Initialize SQLite DB if not using Postgres
+if (!process.env.DATABASE_URL) {
+  initDb();
+}
 
 export interface IStorage {
   getUserByEmail(email: string): Promise<User | undefined>;
@@ -406,7 +408,7 @@ export class SqliteStorage implements IStorage {
   }
 
   private seedIfEmpty() {
-    const existing = sqliteDb.prepare("SELECT COUNT(*) as count FROM users").get() as {
+    const existing = getDb().prepare("SELECT COUNT(*) as count FROM users").get() as {
       count: number;
     };
 
@@ -418,19 +420,19 @@ export class SqliteStorage implements IStorage {
         password: bcrypt.hashSync("mahakalidairy97", 10),
       };
 
-      sqliteDb.prepare(
+      getDb().prepare(
         "INSERT INTO users (id, email, name, password) VALUES (@id, @email, @name, @password)",
       ).run(defaultUser);
 
       const shopId = randomUUID();
-      sqliteDb.prepare(
+      getDb().prepare(
         "INSERT INTO shops (id, name, address, owner_id) VALUES (?, ?, ?, ?)",
       ).run(shopId, "Mahakali Dairy", "Main Market", defaultUser.id);
     }
   }
 
   async getUserByEmail(email: string) {
-    const row = sqliteDb
+    const row = getDb()
       .prepare("SELECT id, email, name, password FROM users WHERE email = ?")
       .get(email);
     if (!row) return undefined;
@@ -440,14 +442,14 @@ export class SqliteStorage implements IStorage {
   async createUser(user: AuthCredentials & { name: string }) {
     const id = randomUUID();
     const passwordHash = bcrypt.hashSync(user.password, 10);
-    sqliteDb.prepare(
+    getDb().prepare(
       "INSERT INTO users (id, email, name, password) VALUES (?, ?, ?, ?)",
     ).run(id, user.email, user.name, passwordHash);
     return { id, email: user.email, name: user.name };
   }
 
   async getShops(ownerId: string) {
-    return sqliteDb
+    return getDb()
       .prepare(
         "SELECT id, name, address, owner_id as ownerId FROM shops WHERE owner_id = ? ORDER BY created_at DESC",
       )
@@ -456,7 +458,7 @@ export class SqliteStorage implements IStorage {
 
   async createShop(data: Omit<Shop, "id">) {
     const id = randomUUID();
-    sqliteDb.prepare(
+    getDb().prepare(
       "INSERT INTO shops (id, name, address, owner_id) VALUES (?, ?, ?, ?)",
     ).run(id, data.name, data.address, data.ownerId);
     return { ...data, id };
@@ -465,7 +467,7 @@ export class SqliteStorage implements IStorage {
   async updateShop(id: string, data: Partial<Omit<Shop, "id" | "ownerId">>) {
     const fields = Object.keys(data);
     if (fields.length === 0) {
-      const existing = sqliteDb.prepare("SELECT * FROM shops WHERE id = ?").get(id) as Shop | undefined;
+      const existing = getDb().prepare("SELECT * FROM shops WHERE id = ?").get(id) as Shop | undefined;
       if (!existing) throw new Error("Shop not found");
       return existing;
     }
@@ -473,15 +475,15 @@ export class SqliteStorage implements IStorage {
     const setClause = fields.map((f) => `${f} = ?`).join(", ");
     const values = fields.map((f) => (data as any)[f]);
 
-    sqliteDb.prepare(`UPDATE shops SET ${setClause} WHERE id = ?`).run(...values, id);
+    getDb().prepare(`UPDATE shops SET ${setClause} WHERE id = ?`).run(...values, id);
 
-    const updated = sqliteDb.prepare("SELECT id, name, address, owner_id as ownerId FROM shops WHERE id = ?").get(id) as Shop | undefined;
+    const updated = getDb().prepare("SELECT id, name, address, owner_id as ownerId FROM shops WHERE id = ?").get(id) as Shop | undefined;
     if (!updated) throw new Error("Shop not found after update");
     return updated;
   }
 
   async getCustomers(shopId: string) {
-    return sqliteDb
+    return getDb()
       .prepare(
         "SELECT id, shop_id as shopId, name, phone, address, balance FROM customers WHERE shop_id = ? ORDER BY created_at DESC",
       )
@@ -489,7 +491,7 @@ export class SqliteStorage implements IStorage {
   }
 
   async getCustomer(id: string) {
-    const row = sqliteDb
+    const row = getDb()
       .prepare(
         "SELECT id, shop_id as shopId, name, phone, address, balance FROM customers WHERE id = ?",
       )
@@ -502,7 +504,7 @@ export class SqliteStorage implements IStorage {
   ) {
     const id = randomUUID();
     const balance = data.balance ?? 0;
-    sqliteDb.prepare(
+    getDb().prepare(
       "INSERT INTO customers (id, shop_id, name, phone, address, balance) VALUES (?, ?, ?, ?, ?, ?)",
     ).run(id, data.shopId, data.name, data.phone, data.address, balance);
     return { ...data, id, balance };
@@ -519,7 +521,7 @@ export class SqliteStorage implements IStorage {
     const setClause = fields.map((f) => `${f === "balance" ? "balance" : f.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)} = ?`).join(", ");
     const values = fields.map((f) => (data as any)[f]);
 
-    sqliteDb.prepare(`UPDATE customers SET ${setClause} WHERE id = ?`).run(...values, id);
+    getDb().prepare(`UPDATE customers SET ${setClause} WHERE id = ?`).run(...values, id);
 
     const updated = await this.getCustomer(id);
     if (!updated) throw new Error("Customer not found after update");
@@ -527,13 +529,13 @@ export class SqliteStorage implements IStorage {
   }
 
   async deleteCustomer(id: string) {
-    sqliteDb.prepare("DELETE FROM customer_payments WHERE customer_id = ?").run(id);
-    sqliteDb.prepare("DELETE FROM customers WHERE id = ?").run(id);
+    getDb().prepare("DELETE FROM customer_payments WHERE customer_id = ?").run(id);
+    getDb().prepare("DELETE FROM customers WHERE id = ?").run(id);
   }
 
   async listTransactions(shopId: string, date?: string, startDate?: string, endDate?: string) {
     if (date) {
-      return sqliteDb
+      return getDb()
         .prepare(
           "SELECT id, shop_id as shopId, date, type, category, amount, description FROM transactions WHERE shop_id = ? AND date = ? ORDER BY created_at DESC",
         )
@@ -541,14 +543,14 @@ export class SqliteStorage implements IStorage {
     }
 
     if (startDate && endDate) {
-      return sqliteDb
+      return getDb()
         .prepare(
           "SELECT id, shop_id as shopId, date, type, category, amount, description FROM transactions WHERE shop_id = ? AND date BETWEEN ? AND ? ORDER BY date DESC, created_at DESC",
         )
         .all(shopId, startDate, endDate) as Transaction[];
     }
 
-    return sqliteDb
+    return getDb()
       .prepare(
         "SELECT id, shop_id as shopId, date, type, category, amount, description FROM transactions WHERE shop_id = ? ORDER BY date DESC",
       )
@@ -557,7 +559,7 @@ export class SqliteStorage implements IStorage {
 
   async addTransaction(data: Omit<Transaction, "id">) {
     const id = randomUUID();
-    sqliteDb.prepare(
+    getDb().prepare(
       "INSERT INTO transactions (id, shop_id, date, type, category, amount, description) VALUES (?, ?, ?, ?, ?, ?, ?)",
     ).run(
       id,
@@ -573,7 +575,7 @@ export class SqliteStorage implements IStorage {
 
   async listMilkEntries(shopId: string, date?: string, month?: string) {
     if (date) {
-      return sqliteDb
+      return getDb()
         .prepare(
           "SELECT id, shop_id as shopId, provider, date, time_of_day as timeOfDay, litres, fat, rate FROM milk_entries WHERE shop_id = ? AND date = ? ORDER BY created_at DESC",
         )
@@ -581,7 +583,7 @@ export class SqliteStorage implements IStorage {
     }
 
     if (month) {
-      return sqliteDb
+      return getDb()
         .prepare(
           "SELECT id, shop_id as shopId, provider, date, time_of_day as timeOfDay, litres, fat, rate FROM milk_entries WHERE shop_id = ? AND date LIKE ? ORDER BY date ASC, created_at DESC",
         )
@@ -593,7 +595,7 @@ export class SqliteStorage implements IStorage {
 
   async addMilkEntry(data: Omit<MilkEntry, "id">) {
     const id = randomUUID();
-    sqliteDb.prepare(
+    getDb().prepare(
       "INSERT INTO milk_entries (id, shop_id, provider, date, time_of_day, litres, fat, rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(
       id,
@@ -609,20 +611,20 @@ export class SqliteStorage implements IStorage {
   }
 
   async deleteTransaction(id: string) {
-    sqliteDb.prepare("DELETE FROM transactions WHERE id = ?").run(id);
+    getDb().prepare("DELETE FROM transactions WHERE id = ?").run(id);
   }
 
   async deleteMilkEntry(id: string) {
-    sqliteDb.prepare("DELETE FROM milk_entries WHERE id = ?").run(id);
+    getDb().prepare("DELETE FROM milk_entries WHERE id = ?").run(id);
   }
 
   async deleteOrderEntry(id: string) {
-    sqliteDb.prepare("DELETE FROM orders WHERE id = ?").run(id)
+    getDb().prepare("DELETE FROM orders WHERE id = ?").run(id)
   }
 
   async listOrders(shopId: string, date?: string, startDate?: string) {
     if (date) {
-      return sqliteDb
+      return getDb()
         .prepare(
           "SELECT id, shop_id as shopId, date, customer_name as customerName, description, quantity, price FROM orders WHERE shop_id = ? AND date = ? ORDER BY created_at DESC",
         )
@@ -630,7 +632,7 @@ export class SqliteStorage implements IStorage {
     }
 
     if (startDate) {
-      return sqliteDb
+      return getDb()
         .prepare(
           "SELECT id, shop_id as shopId, date, customer_name as customerName, description, quantity, price FROM orders WHERE shop_id = ? AND date >= ? ORDER BY date ASC, created_at DESC",
         )
@@ -638,7 +640,7 @@ export class SqliteStorage implements IStorage {
     }
 
     const today = new Date().toISOString().split('T')[0];
-    return sqliteDb
+    return getDb()
       .prepare(
         "SELECT id, shop_id as shopId, date, customer_name as customerName, description, quantity, price FROM orders WHERE shop_id = ? AND date >= ? ORDER BY date ASC, created_at DESC",
       )
@@ -647,7 +649,7 @@ export class SqliteStorage implements IStorage {
 
   async addOrder(data: Omit<Order, "id">) {
     const id = randomUUID();
-    sqliteDb.prepare(
+    getDb().prepare(
       "INSERT INTO orders (id, shop_id, date, customer_name, description, quantity, price) VALUES (?, ?, ?, ?, ?, ?, ?)",
     ).run(
       id,
@@ -663,21 +665,21 @@ export class SqliteStorage implements IStorage {
 
   async listStaff(shopId: string, date?: string) {
     if (!date) {
-      return sqliteDb
+      return getDb()
         .prepare(
           "SELECT id, shop_id as shopId, name, role, daily_rate as dailyRate, created_date as createdDate, deleted_date as deletedDate FROM staff WHERE shop_id = ? AND deleted_date IS NULL ORDER BY name ASC",
         )
         .all(shopId) as Staff[];
     }
 
-    const staffList = sqliteDb
+    const staffList = getDb()
       .prepare(
         "SELECT id, shop_id as shopId, name, role, daily_rate as dailyRate, created_date as createdDate, deleted_date as deletedDate FROM staff WHERE shop_id = ? AND created_date <= ? AND (deleted_date IS NULL OR deleted_date > ?) ORDER BY name ASC",
       )
       .all(shopId, date, date) as Staff[];
 
     const staffWithStatus = staffList.map((staff) => {
-      const attendance = sqliteDb
+      const attendance = getDb()
         .prepare(
           "SELECT status FROM staff_attendance WHERE staff_id = ? AND date <= ? ORDER BY date DESC LIMIT 1",
         )
@@ -694,7 +696,7 @@ export class SqliteStorage implements IStorage {
 
   async createStaff(data: Omit<Staff, "id">) {
     const id = randomUUID();
-    sqliteDb.prepare(
+    getDb().prepare(
       "INSERT INTO staff (id, shop_id, name, role, daily_rate, created_date) VALUES (?, ?, ?, ?, ?, ?)",
     ).run(
       id,
@@ -712,10 +714,10 @@ export class SqliteStorage implements IStorage {
     if (fields.length > 0) {
       const setClause = fields.map((f) => `${f.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)} = ?`).join(", ");
       const values = fields.map((f) => (data as any)[f]);
-      sqliteDb.prepare(`UPDATE staff SET ${setClause} WHERE id = ?`).run(...values, id);
+      getDb().prepare(`UPDATE staff SET ${setClause} WHERE id = ?`).run(...values, id);
     }
 
-    const updated = sqliteDb
+    const updated = getDb()
       .prepare(
         "SELECT id, shop_id as shopId, name, role, daily_rate as dailyRate, created_date as createdDate, deleted_date as deletedDate FROM staff WHERE id = ?",
       )
@@ -727,7 +729,7 @@ export class SqliteStorage implements IStorage {
   async deleteStaff(id: string) {
     console.log("[Storage] Soft deleting staff:", id);
     const today = new Date().toISOString().split('T')[0];
-    sqliteDb.prepare("UPDATE staff SET deleted_date = ? WHERE id = ?").run(today, id);
+    getDb().prepare("UPDATE staff SET deleted_date = ? WHERE id = ?").run(today, id);
   }
 
   async listStaffAttendance(shopId: string, month?: string, staffId?: string) {
@@ -744,31 +746,31 @@ export class SqliteStorage implements IStorage {
       params.push(staffId);
     }
     query += " ORDER BY sa.date DESC";
-    return sqliteDb.prepare(query).all(...params) as StaffAttendanceType[];
+    return getDb().prepare(query).all(...params) as StaffAttendanceType[];
   }
 
   async setStaffAttendance(data: Omit<StaffAttendanceType, "id">) {
-    const existing = sqliteDb
+    const existing = getDb()
       .prepare(
         "SELECT id FROM staff_attendance WHERE staff_id = ? AND date = ?",
       )
       .get(data.staffId, data.date) as { id: string } | undefined;
     if (existing) {
-      sqliteDb.prepare("UPDATE staff_attendance SET status = ? WHERE id = ?").run(
+      getDb().prepare("UPDATE staff_attendance SET status = ? WHERE id = ?").run(
         data.status,
         existing.id,
       );
       return { ...data, id: existing.id };
     }
     const id = randomUUID();
-    sqliteDb.prepare(
+    getDb().prepare(
       "INSERT INTO staff_attendance (id, staff_id, date, status) VALUES (?, ?, ?, ?)",
     ).run(id, data.staffId, data.date, data.status);
     return { ...data, id };
   }
 
   async listCustomerPayments(customerId: string) {
-    return sqliteDb
+    return getDb()
       .prepare(
         "SELECT id, customer_id as customerId, date, amount, kind, note FROM customer_payments WHERE customer_id = ? ORDER BY date DESC, created_at DESC",
       )
@@ -777,7 +779,7 @@ export class SqliteStorage implements IStorage {
 
   async addCustomerPayment(data: Omit<CustomerPayment, "id">) {
     const id = randomUUID();
-    sqliteDb.prepare(
+    getDb().prepare(
       "INSERT INTO customer_payments (id, customer_id, date, amount, kind, note) VALUES (?, ?, ?, ?, ?, ?)",
     ).run(
       id,
@@ -789,7 +791,7 @@ export class SqliteStorage implements IStorage {
     );
 
     const sign = data.kind === "PENDING" ? +1 : -1;
-    sqliteDb.prepare(
+    getDb().prepare(
       "UPDATE customers SET balance = balance + ? WHERE id = ?",
     ).run(sign * data.amount, data.customerId);
 
