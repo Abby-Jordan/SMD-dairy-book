@@ -79,7 +79,7 @@ const setupApp = async () => {
 };
 
 // Only listen if running directly
-if (process.env.NODE_ENV !== "production" || process.argv[1] && process.argv[1].endsWith('index.ts')) {
+if (process.env.NODE_ENV !== "production" || (process.argv[1] && (process.argv[1].endsWith('index.ts') || process.argv[1].endsWith('index.cjs')))) {
   setupApp().then(() => {
     const port = parseInt(process.env.PORT || "5000", 10);
     httpServer.listen(

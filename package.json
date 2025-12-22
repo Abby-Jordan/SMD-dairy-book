@@ -8,7 +8,7 @@
     "dev:client": "vite dev --port 3000",
     "dev": "concurrently \"yarn dev:server\" \"yarn dev:client\"",
     "build": "tsx script/build.ts",
-    "start": "NODE_ENV=production node dist/index.cjs",
+    "start": "NODE_ENV=production node --env-file=.env dist/index.cjs",
     "check": "tsc",
     "db:push": "drizzle-kit push",
     "db:seed-user": "node --env-file=.env --import tsx script/seed-user.ts"
