@@ -3,21 +3,20 @@ import fs from "fs";
 import path from "path";
 
 export function serveStatic(app: Express) {
-  const distPath = path.resolve(__dirname, "client");
+  // In production (dist/index.cjs), static files are in the same directory
+  // In development, they are in dist (if built) or handled by Vite
+  const distPath = path.resolve(__dirname);
 
-  if (!fs.existsSync(distPath)) {
-    throw new Error(
-      `Could not find the build directory: ${distPath}, make sure to build the client first`,
-    );
+  // We only care about this in production/preview where files are built
+  if (process.env.NODE_ENV === "production" && fs.existsSync(path.join(distPath, "index.html"))) {
+    app.use(express.static(distPath));
+
+    // fall through to index.html if the file doesn't exist
+    app.use("*", (req, res, next) => {
+      if (req.path.startsWith("/api")) {
+        return next();
+      }
+      res.sendFile(path.resolve(distPath, "index.html"));
+    });
   }
-
-  app.use(express.static(distPath));
-
-  // fall through to index.html if the file doesn't exist
-  app.use("*", (req, res, next) => {
-    if (req.path.startsWith("/api")) {
-      return next();
-    }
-    res.sendFile(path.resolve(distPath, "index.html"));
-  });
 }
