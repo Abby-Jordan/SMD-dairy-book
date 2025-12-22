@@ -62,6 +62,7 @@ app.use((req, res, next) => {
 // Setup app function to be used by both dev server and production serverless
 const setupApp = async () => {
   await registerRoutes(httpServer, app);
+  serveStatic(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
